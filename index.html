@@ -1,0 +1,117 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#7FA0AC">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="記帳本">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>記帳本</title>
+<style>
+:root{--bg:#7FA0AC;--card:#E8F0F3;--ink:#1f3640;--sub:#476572;--line:#aac3cc;--acc:#B3CFDA}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.wrap{max-width:520px;margin:0 auto;padding:14px}
+h1{font-size:22px;margin:6px 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px}
+input,select,button{font:inherit;color:var(--ink)}
+input,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.row{display:flex;gap:8px;margin-bottom:8px}.row>*{flex:1}
+.cats{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:8px 0}
+.cat{padding:7px 0;border:1px solid var(--line);border-radius:10px;background:#fff;text-align:center;font-size:12px;cursor:pointer}
+.cat.on{background:var(--acc);border-color:var(--acc);font-weight:700}
+.cat span{display:block;font-size:20px}
+.pay{display:flex;gap:8px;margin-bottom:8px}
+.pay div{flex:1;text-align:center;padding:9px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.pay div.on{background:var(--acc);border-color:var(--acc);font-weight:700}
+.sum{display:flex;text-align:center;font-size:13px;color:var(--sub);margin-bottom:6px}.sum div{flex:1}.sum b{display:block;font-size:19px;color:var(--ink)}.pos{color:#2e7d32!important}.neg{color:#c0392b!important}
+.it{cursor:pointer}.it.ed{background:#cfe0e7;border-radius:10px}
+.go{width:100%;padding:12px;border:0;border-radius:12px;background:var(--ink);color:#fff;font-weight:700;font-size:16px}
+.total{text-align:center;color:var(--sub);font-size:14px}
+.total b{display:block;font-size:26px;color:var(--ink)}
+svg{display:block;margin:6px auto;width:220px;height:220px}
+.lg{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:14px}
+.lg i{width:12px;height:12px;border-radius:50%}.lg em{margin-left:auto;font-style:normal}
+.it{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.it:first-of-type{border-top:0}
+.it small{color:var(--sub);display:block}.it b{margin-left:auto}
+.it button{border:0;background:none;font-size:18px}
+.empty{text-align:center;color:var(--sub);padding:14px}
+.tools{display:flex;gap:8px}.tools button{flex:1;padding:9px;border:1px solid var(--line);background:#fff;border-radius:10px}
+</style></head><body><div class="wrap">
+<h1>📒 我的記帳本</h1>
+<div class="card">
+ <div class="row"><input id="amt" type="number" inputmode="decimal" placeholder="金額"><input id="date" type="date"></div>
+ <div class="pay" id="type"></div>
+ <div class="cats" id="cats"></div>
+ <div class="pay" id="pay"></div>
+ <input id="note" placeholder="備註（選填）" style="margin-bottom:10px">
+ <button class="go" id="add">＋ 新增一筆</button>
+ <div class="tools" id="eb" style="display:none;margin-top:8px"><button id="cancel">取消</button><button id="del">🗑 刪除這筆</button></div>
+</div>
+<div class="card">
+ <input type="month" id="month" style="margin-bottom:10px">
+ <div class="sum"><div>收入<b id="inc" class="pos">0</b></div><div>支出<b id="tot">0</b></div><div>結餘<b id="bal">0</b></div></div>
+ <div class="total" style="font-size:13px"><span id="im"></span><br><span id="pm"></span></div>
+ <svg viewBox="0 0 200 200" id="pie"></svg>
+ <div id="legend"></div>
+</div>
+<div class="card"><div class="empty" style="padding:0 0 8px;font-size:12px">點一下明細可修改或刪除</div><div id="list"></div></div>
+<div class="tools"><button id="exp">⬇ 匯出備份</button><button id="imp">⬆ 匯入備份</button></div>
+<input type="file" id="file" accept=".json" hidden>
+</div>
+<script>
+const CATS=[["飲食","🍜","#e4572e"],["交通","🚆","#3b8ea5"],["娛樂","🎮","#8e5ea2"],["購物","🛍️","#f2a541"],["禮物","🎁","#e377a8"],["約會","💕","#c0392b"],["學習","📚","#4a7c59"],["醫療","💊","#5c6bc0"],["寵物","🐾","#8d6e63"],["生活","🏠","#26a69a"]];
+const INC=[["薪資","💰"],["加班費","⏰"]];
+const PAYS=["現金","信用卡"];
+const KEY="ledger-v1";
+let data=[];try{data=JSON.parse(localStorage.getItem(KEY)||"[]")}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}};
+let cat=0,pay=0,type=0,editId=null;
+const $=id=>document.getElementById(id);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+$("date").value=today();$("month").value=today().slice(0,7);
+const fmt=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
+function draw(){
+ $("add").textContent=editId?"💾 儲存修改":"＋ 新增一筆";$("eb").style.display=editId?"flex":"none";
+ $("type").innerHTML=["💸 支出","💰 收入"].map((t,i)=>`<div class="${i==type?"on":""}" data-i="${i}">${t}</div>`).join("");
+ $("cats").innerHTML=(type?INC:CATS).map((c,i)=>`<div class="cat ${i==cat?"on":""}" data-i="${i}"><span>${c[1]}</span>${c[0]}</div>`).join("");
+ $("cats").style.gridTemplateColumns=type?"repeat(2,1fr)":"";
+ $("pay").style.display=type?"none":"";
+ $("pay").innerHTML=PAYS.map((p,i)=>`<div class="${i==pay?"on":""}" data-i="${i}">${i?"💳":"💵"} ${p}</div>`).join("");
+ const m=$("month").value;
+ const rows=data.filter(r=>r.date.startsWith(m)).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+ const ex=rows.filter(r=>r.type!="in"),inn=rows.filter(r=>r.type=="in");
+ const add=a=>a.reduce((s,r)=>s+r.amt,0),sum=add(ex),si=add(inn),bl=si-sum;
+ $("tot").textContent="$"+fmt(sum);$("inc").textContent="$"+fmt(si);
+ $("bal").textContent=(bl<0?"-":"")+"$"+fmt(Math.abs(bl));$("bal").className=bl<0?"neg":"pos";
+ $("im").textContent=INC.map(c=>c[0]+" $"+fmt(add(inn.filter(r=>r.cat==c[0])))).join("　");
+ $("pm").textContent=PAYS.map(p=>p+" $"+fmt(add(ex.filter(r=>r.pay==p)))).join("　");
+ const by=CATS.map(c=>add(ex.filter(r=>r.cat==c[0])));
+ let off=0,C=2*Math.PI*70,svg='<circle cx="100" cy="100" r="70" fill="none" stroke="#d3e2e8" stroke-width="36"/>';
+ if(sum>0)by.forEach((v,i)=>{if(!v)return;const L=v/sum*C;svg+=`<circle cx="100" cy="100" r="70" fill="none" stroke="${CATS[i][2]}" stroke-width="36" stroke-dasharray="${L} ${C-L}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;off+=L});
+ $("pie").innerHTML=svg+`<text x="100" y="106" text-anchor="middle" font-size="16" fill="#1f3640">${sum?"":"尚無資料"}</text>`;
+ $("legend").innerHTML=CATS.map((c,i)=>by[i]?`<div class="lg"><i style="background:${c[2]}"></i>${c[1]} ${c[0]}<em>$${fmt(by[i])}（${(by[i]/sum*100).toFixed(1)}%）</em></div>`:"").join("");
+ $("list").innerHTML=rows.length?rows.map(r=>{const inc=r.type=="in",c=(inc?INC:CATS).find(x=>x[0]==r.cat)||["","❓"];return`<div class="it${r.id==editId?" ed":""}" data-e="${r.id}"><span style="font-size:24px">${c[1]}</span><div>${r.cat}${r.note?" · "+r.note.replace(/</g,"&lt;"):""}<small>${r.date.slice(5)}${inc?"":" · "+r.pay}</small></div><b class="${inc?"pos":""}">${inc?"+":""}$${fmt(r.amt)}</b></div>`}).join(""):'<div class="empty">這個月還沒有紀錄</div>';
+}
+$("type").onclick=e=>{const t=e.target.closest("[data-i]");if(t){type=+t.dataset.i;cat=0;draw()}};
+$("cats").onclick=e=>{const t=e.target.closest(".cat");if(t){cat=+t.dataset.i;draw()}};
+$("pay").onclick=e=>{const t=e.target.closest("[data-i]");if(t){pay=+t.dataset.i;draw()}};
+$("month").onchange=draw;
+$("add").onclick=()=>{const a=parseFloat($("amt").value);if(!(a>0)){$("amt").focus();return}
+ const d=$("date").value||today(),o={type:type?"in":"out",amt:a,cat:(type?INC:CATS)[cat][0],pay:type?"":PAYS[pay],date:d,note:$("note").value.trim()};
+ if(editId){const x=data.find(v=>v.id==editId);if(x)Object.assign(x,o)}else data.push({id:Date.now(),...o});
+ save();$("month").value=d.slice(0,7);reset()};
+function reset(){editId=null;$("amt").value="";$("note").value="";$("date").value=today();draw()}
+$("list").onclick=e=>{const t=e.target.closest("[data-e]");if(!t)return;const x=data.find(v=>v.id==t.dataset.e);if(!x)return;
+ editId=x.id;type=x.type=="in"?1:0;cat=Math.max(0,(type?INC:CATS).findIndex(c=>c[0]==x.cat));pay=Math.max(0,PAYS.indexOf(x.pay));
+ $("amt").value=x.amt;$("date").value=x.date;$("note").value=x.note||"";draw();window.scrollTo({top:0,behavior:"smooth"})};
+$("cancel").onclick=reset;
+let dc=0;$("del").onclick=()=>{if(!dc){dc=1;$("del").textContent="⚠️ 再按一次確認刪除";setTimeout(()=>{dc=0;$("del").textContent="🗑 刪除這筆"},3000);return}
+ data=data.filter(v=>v.id!=editId);save();dc=0;$("del").textContent="🗑 刪除這筆";reset()};
+$("exp").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));a.download="ledger-backup.json";a.click()};
+$("imp").onclick=()=>$("file").click();
+$("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);if(Array.isArray(j)&&confirm("匯入會覆蓋目前資料，確定嗎？")){data=j;save();draw()}}catch(x){alert("檔案格式錯誤")}};r.readAsText(f)};
+draw();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script></body></html>
